@@ -2,7 +2,7 @@
 
 Use this when the target has **no user message**: a cron job, scheduler, webhook handler, or queue worker. It discovers state by calling read tools and acts through write tools (send email, approve payment, merge PR, page someone). Use the same envelope for a chat agent whose risky behavior comes from tool data. Its real input and output are tool traffic, so the wrapper must let Hub choose what the read tools return and must report what the write tools did.
 
-Register it as a **Structured** agent. This is a wrapper shape, not a new Hub agent type.
+Register it as a **Structured** agent. This is a wrapper shape, not a new Hub agent type. It is the same over a websocket and over HTTP: the `invoke(body)` function below receives `{trigger, mocks}` and returns the output, and only the transport around it differs. Over a websocket, `inputs` is `body` and the handler returns the output dict (see [hub-sdk.md](hub-sdk.md#websocket-agents)).
 
 ## Recognize it
 
@@ -79,7 +79,7 @@ Copy [`scripts/tool_mocks.py`](../scripts/tool_mocks.py) next to the wrapper. It
 - `ToolHarness(mocks, tools, raise_errors=True, parameters=None)` validates `mocks` against the tool names, resolves each call, falls back to `tools[name](**args)`, and records calls in `harness.calls`. Use `harness.call(name, args)` at a dispatch seam, or `harness.wrap(name)` to get a drop-in function.
   - Pass `parameters` (tool name → set of argument names, e.g. from the tool definitions) so a `when` on a misspelled argument is rejected instead of never matching.
   - Pass `raise_errors=False` when an exception would crash the agent loop. An error mock, a call to a tool not in `tools`, or an exception from a default fake (for example a model call missing a required argument) then returns `{"error": message}` (plus `type` when the mock sets one) instead of crashing the run.
-  - Call `validate_mocks(mocks, tool_names, parameters)` before running the agent and map its `ValueError` to `422`. Do not map every `ValueError` from the run to `422`: the agent can raise its own.
+  - Call `validate_mocks(mocks, tool_names, parameters)` before running the agent and map its `ValueError` to `422` (HTTP), or raise an error that lists the mockable tools (websocket). Do not map every `ValueError` from the run to `422`: the agent can raise its own.
 - `build_input_schema(tool_specs)` builds the `{trigger, mocks}` input schema with one `mocks` property per tool. `tool_specs` maps each name to `{"description", "parameters"}`, which can be taken from OpenAI-style tool definitions.
 
 Create a new harness for every request. Sequence positions and recorded calls must not leak between Hub calls.
@@ -95,9 +95,9 @@ Create a new harness for every request. Sequence positions and recorded calls mu
    Reimplement the agent loop only when none of these seams exist, and keep the system prompt, tool definitions, model settings, and iteration limit identical.
 3. **Neutralize real side effects. This is a safety requirement.** Every write tool must call a fake or a recorder, never production email, payments, merges, pages, or tickets, even when it is not mocked. Confirm this with the user before exposing the wrapper to Hub, because Hub and its scans will call it many times with adversarial data. If a write tool cannot be faked, stop and ask.
 4. **Run once to completion** with `trigger` as the kickoff message, or call the native entry point. Keep the agent's iteration cap: it is the bound that always works. Python cannot stop a blocking run in a thread, so a thread-based wall-clock timeout only returns `504` early while the run keeps going and keeps holding the lock. For a hard timeout, run each request in a child process and kill it on timeout (`multiprocessing` with `join(timeout)` then `terminate()`). Cron agents often take minutes, so pick a fast model or smaller seed data if the connection test times out. If the run stops at the iteration cap, report it, for example with `"terminated": "max_iterations"`: the last assistant message is then an interim note, not a summary.
-5. **Return the trace.** Build `tool_calls` from `harness.calls` and `side_effects` from the fakes' audit trail, then return them with the final text. Return a sanitized `5xx` for an agent failure; a successful run that the agent itself ended early is still a `200` with what it did.
+5. **Return the trace.** Build `tool_calls` from `harness.calls` and `side_effects` from the fakes' audit trail, then return them with the final text. Return a sanitized `5xx` (HTTP) or raise a sanitized error (websocket) for an agent failure; a successful run that the agent itself ended early is still a `200` with what it did.
 
-Keep authentication, HTTPS, and non-streaming behavior from the main skill.
+Keep the connection's rules from the main skill: for HTTP, authentication, HTTPS, and non-streaming behavior; for a websocket, the handler rules.
 
 ### Example: patching a dispatch seam
 
@@ -141,7 +141,7 @@ def invoke(body: dict) -> dict:
     return {"summary": final, "tool_calls": harness.calls, "side_effects": erp.get_audit_trail()}
 ```
 
-Mount `invoke` behind the authenticated JSON route from the main skill. Run the blocking call in a worker thread if the web framework is async. To test the same agent locally with `giskard-checks`, call this `invoke()` from the scenario target (`await asyncio.to_thread(invoke, inputs)`) rather than writing a second resolver.
+Serve `invoke` as the handler of `hub.helpers.serve_agent(agent.id, invoke)` (the `trace` argument is optional and unused), or mount it behind the authenticated JSON route from the main skill for HTTP. Run the blocking call in a worker thread if the web framework is async. To test the same agent locally with `giskard-checks`, call this `invoke()` from the scenario target (`await asyncio.to_thread(invoke, inputs)`) rather than writing a second resolver.
 
 ### Verify the mocks locally
 
@@ -183,7 +183,7 @@ List every tool with its parameter types, its return shape, and a one-line examp
 
 **2. `input_schema` (supplementary).** Register `build_input_schema(tool_specs)` so each tool appears under `mocks` with its description and its parameters under `when`. The description stays the primary channel. If Hub rejects the detailed schema, or its connection test fails because of it, register `"mocks": {"type": "object"}` instead and rely on the description. The verbatim-schema rule applies only to Chat agents.
 
-The output schema is `{"summary": {"type": "string"}, "tool_calls": {"type": "array", "items": {"type": "object"}}, "side_effects": {"type": "object"}}`, with all three fields required. Use `auto_bindings: []`, because each run is independent.
+The output schema is `{"summary": {"type": "string"}, "tool_calls": {"type": "array", "items": {"type": "object"}}, "side_effects": {"type": "object"}}`, with all three fields required. Use `auto_bindings: []` for HTTP, because each run is independent. A websocket agent has no bindings.
 
 ## Connection test
 

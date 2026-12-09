@@ -49,9 +49,67 @@ def register_and_test(config, agent_id=None):
 
 The Hub key authenticates `HubClient`; only the wrapper key goes in the agent's `headers`. Do not print entire agent objects, which contain credentials.
 
+## Websocket agents
+
+Requires `giskard-hub[websocket]`. `giskard-checks` (Python 3.12+) is optional: it provides `Trace`, and without it drop the annotation and read `trace` as a dict. Create the agent with no `url`, `headers`, or bindings, then serve a handler:
+
+```python
+# hub_serve.py -- the handler lives in an importable module.
+import os
+
+from giskard_hub import HubClient
+from my_agent_module import target  # An existing Target: fn(inputs) or fn(inputs, trace).
+
+if __name__ == "__main__":
+    with HubClient(base_url=os.environ["GISKARD_HUB_BASE_URL"], api_key=os.environ["GISKARD_HUB_API_KEY"]) as hub:
+        # Blocks and retries network errors forever: run it in the background.
+        hub.helpers.serve_agent(os.environ["HUB_AGENT_ID"], target)
+```
+
+When no `Target` exists, write a handler in the agent's module. It rebuilds the call from `trace`, which holds the earlier turns:
+
+```python
+# my_agent_module.py
+from giskard.checks import Trace  # Optional: without it, annotate nothing and read `trace` as a dict.
+
+
+async def handler(inputs, trace: Trace):  # The annotation makes the SDK parse `trace`.
+    history = [m for i in trace.interactions for m in (i.inputs, i.outputs)]
+    reply = await my_agent.run(history + [inputs])  # REPLACE: the real call.
+    return reply
+```
+
+For a **stateful** backend (it stores the history and takes a conversation or thread ID), do not replay `trace`. Return an `Interaction` that carries the ID in `metadata`, and read it back from the last interaction on the next turn:
+
+```python
+from giskard.checks import Interaction, Trace
+
+
+async def handler(inputs, trace: Trace):
+    last = trace.interactions[-1] if trace.interactions else None
+    thread_id = last.metadata.get("thread_id") if last else None  # None: first turn, start a conversation.
+    reply, thread_id = await my_agent.send(inputs, thread_id=thread_id)  # REPLACE: the real call.
+    return Interaction(inputs=inputs, outputs=reply, metadata={"thread_id": thread_id})
+```
+
+Never return a tuple: it counts as the outputs. Without `giskard-checks`, return the dict form and read `trace["interactions"][-1]["metadata"]`. The two-turn check below confirms that the ID is the same in turns 1 and 2 and new in a fresh conversation.
+
+Pass `handler` to `serve_agent` in `hub_serve.py` in place of `target`. A `giskard.checks.core.types.Target` is `fn(inputs)` or `fn(inputs, trace)`, sync or async. `connection_type` is `"websocket"` or `"http"`; `hub.agents.update(agent_id, connection_type="http", url=..., headers=...)` switches an agent. Run `hub_serve.py` in the background, then `test_connection` with the agent ID. The handler returns the same output shape as the HTTP wrapper ([wrapper-contracts.md](wrapper-contracts.md)), but it has no bindings: it reads history, or the conversation ID of a stateful backend, from `trace`. The Hub key is the only credential and stays in the environment.
+
+### Websocket protocol (other languages)
+
+No SDK exists for other languages. Read the public `giskard-hub` SDK source and implement this:
+
+- Connect to `wss://<host>/_agent-proxy/connect/<agent_id>` with an `X-API-Key` header (the Hub key).
+- Receive `{"type":"request","id","body":{"inputs","trace"}}` and `{"type":"ping"}`.
+- Reply `{"type":"response","id","status","body":{"outputs","metadata?"}}` and `{"type":"pong"}`.
+- On an error, reply status 500 with `{"error":{"message","type"}}`.
+- Handle requests concurrently and serialise writes. Hub accepts frames up to 16 MB, and the trace grows with every turn, so disable the client's own frame size cap (the Python SDK does).
+- Reconnect with jittered backoff capped at 30 s. Stop on 401, 403, 409 and close codes 4401 and 4403.
+
 ## Multi-turn check
 
-The connection test sends one request. For a multi-turn target, also check that two requests continue one conversation on the target's side. With `interactions`, `generate_completion` makes Hub build the request from the registered bindings, as in an evaluation or scan. Pass only the new turn in `input`. Hub adds the earlier context.
+The connection test sends one request. For a multi-turn HTTP target, also check that two requests continue one conversation on the target's side. With `interactions`, `generate_completion` makes Hub build the request from the registered bindings, as in an evaluation or scan. Pass only the new turn in `input`. Hub adds the earlier context. For a websocket agent, run the same two calls: the history reaches the handler as `trace`, so the check shows whether the handler uses it.
 
 ```python
 import secrets

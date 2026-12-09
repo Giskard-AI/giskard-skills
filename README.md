@@ -11,7 +11,7 @@ Agent skills to streamline adoption and usage of Giskard products — compatible
 | --- | --- | --- |
 | `scenario-generator` | Python 3.12+; `pip install "giskard[openai]"`, or the `anthropic`, `google`, `azure`, or `litellm` extra. Add the `scan` extra for automatic vulnerability scans. | The target agent and the configured model provider for generation, simulation, and LLM judges. |
 | `rag-evaluator` | Python 3.12+; `pip install "giskard[openai,scan]"`, substituting your provider extra as needed. | The target RAG agent, any documents or retriever used in the evaluation, and the configured generation, judge, and embedding providers. |
-| `hub-agent-setup` | Python 3.10+; `giskard-hub`, or the Giskard Hub MCP server when Python is unavailable. Plus dependencies needed to wrap your agent. For a local agent, `cloudflared` or an already configured `ngrok` installation. | A Giskard Hub project and an agent that can be exposed through an authenticated HTTPS endpoint. |
+| `hub-agent-setup` | Python 3.10+; `giskard-hub`, or the Giskard Hub MCP server when Python is unavailable. Plus dependencies needed to wrap your agent. Websocket (default): `giskard-hub[websocket]`, and optionally `giskard-checks` (Python 3.12+) for typed traces. HTTP fallback with a local agent: `cloudflared` or an already configured `ngrok` installation. | A Giskard Hub project and an agent that can connect out to Hub over a websocket, or be exposed through an authenticated HTTPS endpoint. |
 | `giskard-to-collibra` | Python 3.10+; `pip install -r integrations/giskard-to-collibra/requirements.txt` (`giskard-hub>=3.1.1` and `requests`). | Giskard Hub scan access and a Collibra instance with AI Governance and permission to import assets and write metrics to the chosen domain. |
 | `third-party-to-giskard` | Python 3.12+. Run `pip install -r integrations/third-party-to-giskard/requirements.txt` (`giskard-checks>=1.0.2` and `giskard-hub>=3.2.0`). The third-party tools are not required. | Result files from garak, promptfoo, DeepTeam, or PyRIT. Optional Giskard Hub access with permission to create evaluations in the chosen project. |
 
@@ -33,7 +33,7 @@ For LiteLLM, install `giskard[litellm]` (or `giskard[litellm,scan]` for scans) a
     <tr>
       <td>hub-agent-setup</td>
       <td><code>npx skills add Giskard-AI/giskard-skills --skill hub-agent-setup</code></td>
-      <td>Use when a user wants to connect a local or remote agent, including a triggered (cron, webhook, event) agent, to Giskard Hub. Creates an authenticated HTTPS endpoint with complete, non-streaming Chat or Structured responses, deploys it remotely or opens a local tunnel, and uses the Hub connection test (SDK or MCP) to guide any fixes.</td>
+      <td>Use when a user wants to connect a local or remote agent, including a triggered (cron, webhook, event) agent, to Giskard Hub. Connects the agent over a websocket by default, with no inbound port or public URL. Falls back to an authenticated, non-streaming HTTPS endpoint (deployed, or through a local tunnel) when the user asks or websockets are blocked. Uses the Hub connection test (SDK or MCP) to guide any fixes.</td>
     </tr>
     <tr>
       <td>scenario-generator</td>
@@ -87,12 +87,12 @@ Depending on the skill, data is shared with:
 
 | Destination | Data and operations |
 | --- | --- |
-| Giskard Hub (`GISKARD_HUB_BASE_URL`) | Registers agent metadata, schemas, endpoint, and wrapper credentials; reads projects and scan results. Uses the Hub SDK, or the Hub MCP server at `/_api/mcp/` when Python is unavailable. Receives converted third-party results (prompts, responses, verdicts, and metadata) as uploaded evaluations. |
-| Your agent's endpoint | Receives test inputs and returns responses during connection tests and evaluations. When the wrapper reports tool calls, the responses also send the arguments and results of these calls, and any messages between agents, to Hub. |
+| Giskard Hub (`GISKARD_HUB_BASE_URL`) | Registers agent metadata, schemas, endpoint, and wrapper credentials (HTTP only); keeps an outbound websocket open for websocket agents; reads projects and scan results. Uses the Hub SDK, or the Hub MCP server at `/_api/mcp/` when Python is unavailable. Receives converted third-party results (prompts, responses, verdicts, and metadata) as uploaded evaluations. |
+| Your agent's endpoint or websocket handler | Receives test inputs and returns responses during connection tests and evaluations. When the wrapper reports tool calls, the responses also send the arguments and results of these calls, and any messages between agents, to Hub. |
 | Collibra (`COLLIBRA_URL`, HTTPS) | Receives agent/probe metadata, endpoint URLs, scan IDs/dates, and pass/fail metrics to create or update governance assets. |
 | Configured model and embedding providers | Receive descriptions, prompts, agent outputs, judging criteria, and supplied document text for generation and evaluation. |
 | Speech services (voice agents only) | Receive Hub test messages to convert to audio, and the agent's audio replies to convert to text. |
-| Cloudflare Tunnel or ngrok (optional) | Carries Hub requests and agent responses through a public HTTPS URL protected by the wrapper's API key. |
+| Cloudflare Tunnel or ngrok (HTTP fallback only) | Carries Hub requests and agent responses through a public HTTPS URL protected by the wrapper's API key. |
 
 Installation uses GitHub, package registries, and optional tunnel CLI downloads. Collibra exports also save metadata locally in `import_agents.json`; evaluations may save reports. Third-party conversions read result files locally and save one `SuiteResult` JSON file per tool. They contact the Hub only when you choose to upload. `giskard-checks` sends anonymous usage telemetry (such as scenario and status counts) to PostHog when it writes a suite, and the `giskard-hub` SDK sends usage events (such as client initialization and errors, with an ID derived from the API key) when the skill lists projects or agents or uploads; set `GISKARD_TELEMETRY_DISABLED=1` to turn both off. Your coding agent and target agent retain their own service connections and data-handling settings.
 
