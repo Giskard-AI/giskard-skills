@@ -53,7 +53,7 @@ Use `GISKARD_HUB_BASE_URL` and `GISKARD_HUB_API_KEY` for the SDK. For HTTP, gene
 Use [hub-sdk.md](references/hub-sdk.md#websocket-agents) for code and the protocol of other languages.
 
 1. Create the agent with `connection_type="websocket"` (SDK `hub.agents.create`, MCP `create_agent`), with no `url`, `headers`, or bindings.
-2. Install `giskard-hub[websocket]` and `giskard-checks`.
+2. Install `giskard-hub[websocket]`, plus `giskard-checks` (Python 3.12+) for the `Trace` type. If the user requires Python below 3.12, skip `giskard-checks`: `trace` is then a plain dict, read as `trace["interactions"][-1]["metadata"]`.
 3. Write the handler.
 4. Serve it with `hub.helpers.serve_agent(agent.id, handler)` in a separate `hub_serve.py`, and keep it running in the background.
 5. Run `test_connection`, then the two-turn check for multi-turn targets.
@@ -63,7 +63,7 @@ Handler rules:
 - **Reuse an existing target.** Search the project for a `giskard.checks` `Target`. If one exists, pass it to `serve_agent`, or wrap it only to add metadata or fix its signature. Do not reimplement the agent.
 - **Extract without running user code.** Put the handler in an importable module. Importing it must not start a suite, scenario, CLI, server, or connection; guard such code with `if __name__ == "__main__":`. Verify by importing the module with no network and checking that nothing runs. Do not edit the user's entry point.
 - **Stateless.** The handler keeps no history and rebuilds the call from `trace`. For a stateful backend, return a `giskard.checks.Interaction` that carries `metadata` (for example the conversation ID) and read it from `trace.interactions[-1].metadata` on the next turn. A tuple counts as the outputs, so never return one.
-- **Types.** Annotate `trace: Trace` (from `giskard.checks`) so the SDK parses it; without the annotation `trace` is a dict. A custom `Trace` subclass is optional, for extra fields.
+- **Types.** With `giskard-checks`, annotate `trace: Trace` (from `giskard.checks`) so the SDK parses it; without the annotation, or without the package, `trace` is a dict. A custom `Trace` subclass is optional, for extra fields.
 - Multi-turn history comes from `trace`.
 
 In other languages no SDK exists. Follow the protocol summary in [hub-sdk.md](references/hub-sdk.md#websocket-protocol-other-languages) and the public SDK source.

@@ -51,7 +51,7 @@ The Hub key authenticates `HubClient`; only the wrapper key goes in the agent's 
 
 ## Websocket agents
 
-Requires `giskard-hub[websocket]` and `giskard-checks`. Create the agent with no `url`, `headers`, or bindings, then serve a handler:
+Requires `giskard-hub[websocket]`. `giskard-checks` (Python 3.12+) is optional: it provides `Trace`, and without it drop the annotation and read `trace` as a dict. Create the agent with no `url`, `headers`, or bindings, then serve a handler:
 
 ```python
 # hub_serve.py -- the handler lives in an importable module.
