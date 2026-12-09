@@ -57,22 +57,29 @@ Requires `giskard-hub[websocket]`. `giskard-checks` (Python 3.12+) is optional: 
 # hub_serve.py -- the handler lives in an importable module.
 import os
 
-from giskard.checks import Trace
 from giskard_hub import HubClient
 from my_agent_module import target  # An existing Target: fn(inputs) or fn(inputs, trace).
-
-
-def handler(inputs, trace: Trace):  # Only needed to add metadata or fix a signature.
-    return target(inputs, trace)
-
 
 if __name__ == "__main__":
     with HubClient(base_url=os.environ["GISKARD_HUB_BASE_URL"], api_key=os.environ["GISKARD_HUB_API_KEY"]) as hub:
         # Blocks and retries network errors forever: run it in the background.
-        hub.helpers.serve_agent(os.environ["HUB_AGENT_ID"], handler)  # Or pass `target` directly.
+        hub.helpers.serve_agent(os.environ["HUB_AGENT_ID"], target)
 ```
 
-An existing `giskard.checks.core.types.Target` (`fn(inputs)` or `fn(inputs, trace)`, sync or async) can be passed directly. `connection_type` is `"websocket"` or `"http"`; `hub.agents.update(agent_id, connection_type="http", url=..., headers=...)` switches an agent. Run `hub_serve.py` in the background, then `test_connection` with the agent ID. The handler contract matches [wrapper-contracts.md](wrapper-contracts.md); the Hub key is the only credential and stays in the environment.
+When no `Target` exists, write a handler in the agent's module. It rebuilds the call from `trace`, which holds the earlier turns:
+
+```python
+# my_agent_module.py
+from giskard.checks import Trace  # Optional: without it, annotate nothing and read `trace` as a dict.
+
+
+async def handler(inputs, trace: Trace):  # The annotation makes the SDK parse `trace`.
+    history = [m for i in trace.interactions for m in (i.inputs, i.outputs)]
+    reply = await my_agent.run(history + [inputs])  # REPLACE: the real call.
+    return reply
+```
+
+Pass `handler` to `serve_agent` in `hub_serve.py` in place of `target`. A `giskard.checks.core.types.Target` is `fn(inputs)` or `fn(inputs, trace)`, sync or async. `connection_type` is `"websocket"` or `"http"`; `hub.agents.update(agent_id, connection_type="http", url=..., headers=...)` switches an agent. Run `hub_serve.py` in the background, then `test_connection` with the agent ID. The handler returns the same output shape as the HTTP wrapper ([wrapper-contracts.md](wrapper-contracts.md)), but it has no bindings: it reads history from `trace`. The Hub key is the only credential and stays in the environment.
 
 ### Websocket protocol (other languages)
 
