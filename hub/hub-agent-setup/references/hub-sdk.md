@@ -79,7 +79,22 @@ async def handler(inputs, trace: Trace):  # The annotation makes the SDK parse `
     return reply
 ```
 
-Pass `handler` to `serve_agent` in `hub_serve.py` in place of `target`. A `giskard.checks.core.types.Target` is `fn(inputs)` or `fn(inputs, trace)`, sync or async. `connection_type` is `"websocket"` or `"http"`; `hub.agents.update(agent_id, connection_type="http", url=..., headers=...)` switches an agent. Run `hub_serve.py` in the background, then `test_connection` with the agent ID. The handler returns the same output shape as the HTTP wrapper ([wrapper-contracts.md](wrapper-contracts.md)), but it has no bindings: it reads history from `trace`. The Hub key is the only credential and stays in the environment.
+For a **stateful** backend (it stores the history and takes a conversation or thread ID), do not replay `trace`. Return an `Interaction` that carries the ID in `metadata`, and read it back from the last interaction on the next turn:
+
+```python
+from giskard.checks import Interaction, Trace
+
+
+async def handler(inputs, trace: Trace):
+    last = trace.interactions[-1] if trace.interactions else None
+    thread_id = last.metadata.get("thread_id") if last else None  # None: first turn, start a conversation.
+    reply, thread_id = await my_agent.send(inputs, thread_id=thread_id)  # REPLACE: the real call.
+    return Interaction(inputs=inputs, outputs=reply, metadata={"thread_id": thread_id})
+```
+
+Never return a tuple: it counts as the outputs. Without `giskard-checks`, return the dict form and read `trace["interactions"][-1]["metadata"]`. The two-turn check below confirms that the ID is the same in turns 1 and 2 and new in a fresh conversation.
+
+Pass `handler` to `serve_agent` in `hub_serve.py` in place of `target`. A `giskard.checks.core.types.Target` is `fn(inputs)` or `fn(inputs, trace)`, sync or async. `connection_type` is `"websocket"` or `"http"`; `hub.agents.update(agent_id, connection_type="http", url=..., headers=...)` switches an agent. Run `hub_serve.py` in the background, then `test_connection` with the agent ID. The handler returns the same output shape as the HTTP wrapper ([wrapper-contracts.md](wrapper-contracts.md)), but it has no bindings: it reads history, or the conversation ID of a stateful backend, from `trace`. The Hub key is the only credential and stays in the environment.
 
 ### Websocket protocol (other languages)
 
