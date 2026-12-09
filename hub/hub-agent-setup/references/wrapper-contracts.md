@@ -1,6 +1,6 @@
 # Wrapper contracts
 
-Use the relevant schema and binding example while building the minimal adapter. The [Hub contract](https://docs.giskard.ai/hub/ui/setup/agents) describes JSON bodies transported over the wrapper's public HTTPS endpoint.
+Use the relevant schema and binding example while building the minimal adapter. The [Hub contract](https://docs.giskard.ai/hub/ui/setup/agents) describes JSON bodies transported over the wrapper's public HTTPS endpoint. The contract is the same over a websocket.
 
 ## Chat
 

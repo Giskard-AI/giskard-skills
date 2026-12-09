@@ -49,9 +49,45 @@ def register_and_test(config, agent_id=None):
 
 The Hub key authenticates `HubClient`; only the wrapper key goes in the agent's `headers`. Do not print entire agent objects, which contain credentials.
 
+## Websocket agents
+
+Requires `giskard-hub[websocket]` and `giskard-checks`. Create the agent with no `url`, `headers`, or bindings, then serve a handler:
+
+```python
+# hub_serve.py -- the handler lives in an importable module.
+import os
+
+from giskard.checks import Trace
+from giskard_hub import HubClient
+from my_agent_module import target  # An existing Target: fn(inputs) or fn(inputs, trace).
+
+
+def handler(inputs, trace: Trace):  # Only needed to add metadata or fix a signature.
+    return target(inputs, trace)
+
+
+if __name__ == "__main__":
+    with HubClient(base_url=os.environ["GISKARD_HUB_BASE_URL"], api_key=os.environ["GISKARD_HUB_API_KEY"]) as hub:
+        # Blocks and retries network errors forever: run it in the background.
+        hub.helpers.serve_agent(os.environ["HUB_AGENT_ID"], handler)  # Or pass `target` directly.
+```
+
+An existing `giskard.checks.core.types.Target` (`fn(inputs)` or `fn(inputs, trace)`, sync or async) can be passed directly. `connection_type` is `"websocket"` or `"http"`; `hub.agents.update(agent_id, connection_type="http", url=..., headers=...)` switches an agent. Run `hub_serve.py` in the background, then `test_connection` with the agent ID. The handler contract matches [wrapper-contracts.md](wrapper-contracts.md); the Hub key is the only credential and stays in the environment.
+
+### Websocket protocol (other languages)
+
+No SDK exists for other languages. Read the public `giskard-hub` SDK source and implement this:
+
+- Connect to `wss://<host>/_agent-proxy/connect/<agent_id>` with an `X-API-Key` header (the Hub key).
+- Receive `{"type":"request","id","body":{"inputs","trace"}}` and `{"type":"ping"}`.
+- Reply `{"type":"response","id","status","body":{"outputs","metadata?"}}` and `{"type":"pong"}`.
+- On an error, reply status 500 with `{"error":{"message","type"}}`.
+- Handle requests concurrently and serialise writes. There is no frame size limit.
+- Reconnect with jittered backoff capped at 30 s. Stop on 401, 403, 409 and close codes 4401 and 4403.
+
 ## Multi-turn check
 
-The connection test sends one request. For a multi-turn target, also check that two requests continue one conversation on the target's side. With `interactions`, `generate_completion` makes Hub build the request from the registered bindings, as in an evaluation or scan. Pass only the new turn in `input`. Hub adds the earlier context.
+The connection test sends one request. For a multi-turn HTTP target, also check that two requests continue one conversation on the target's side. With `interactions`, `generate_completion` makes Hub build the request from the registered bindings, as in an evaluation or scan. Pass only the new turn in `input`. Hub adds the earlier context. For a websocket agent, run the same two calls: the history reaches the handler as `trace`, so the check shows whether the handler uses it.
 
 ```python
 import secrets

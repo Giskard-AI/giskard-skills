@@ -1,6 +1,6 @@
 # Special targets
 
-Follow the section that matches the target. The rest of the skill still applies: authentication, HTTPS, non-streaming responses, and the [multi-turn bindings](wrapper-contracts.md#multi-turn-targets).
+Follow the section that matches the target. The rest of the skill still applies: authentication, non-streaming responses, and the [multi-turn bindings](wrapper-contracts.md#multi-turn-targets).
 
 ## Voice agents
 
@@ -20,6 +20,8 @@ Add one sentence to the [description](agent-description.md): the wrapper convert
 
 ## Targets that need a user sign-in
 
+This section applies to HTTP agents only.
+
 Some targets accept only a signed-in user, for example through a sign-in form, OAuth, a session cookie, or a short-lived token. The wrapper's `X-API-Key` protects only the wrapper. The wrapper must also sign in to the target.
 
 - Ask the user for a test account. Never use the account of a real user. Keep its credentials in the wrapper's environment, never in the Hub agent.
@@ -31,6 +33,8 @@ Some targets accept only a signed-in user, for example through a sign-in form, O
 Say in the [description](agent-description.md) which role the test account has and which data it can see.
 
 ## IP filtering
+
+This section applies to HTTP agents only. A websocket agent connects out to Hub.
 
 Some targets accept requests only from allowed IP addresses, for example through a firewall, an API gateway, or a private network. Hub calls the endpoint from its own network. If Hub's address is not allowed, the connection test fails with a timeout or a `403`.
 
