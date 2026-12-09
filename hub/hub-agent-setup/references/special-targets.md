@@ -20,9 +20,7 @@ Add one sentence to the [description](agent-description.md): the wrapper convert
 
 ## Targets that need a user sign-in
 
-This section applies to HTTP agents only.
-
-Some targets accept only a signed-in user, for example through a sign-in form, OAuth, a session cookie, or a short-lived token. The wrapper's `X-API-Key` protects only the wrapper. The wrapper must also sign in to the target.
+Some targets accept only a signed-in user, for example through a sign-in form, OAuth, a session cookie, or a short-lived token. For HTTP, the wrapper's `X-API-Key` protects only the wrapper. Either way, the wrapper or handler must also sign in to the target.
 
 - Ask the user for a test account. Never use the account of a real user. Keep its credentials in the wrapper's environment, never in the Hub agent.
 - Sign in once, keep the token or cookie, and refresh it before it expires. If the target returns `401`, sign in again and retry the request once.

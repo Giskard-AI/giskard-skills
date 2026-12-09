@@ -46,7 +46,7 @@ Use the `giskard-hub` Python SDK when Python 3.10+ is available. Without Python,
 
 As soon as credentials are available, instantiate `HubClient` and resolve the project with `hub.projects.list()` or `hub.projects.retrieve(project_id)` (MCP: `list_projects` or `retrieve_project`). This checks Hub access early. Ask about ambiguous matches; do not choose the first project implicitly.
 
-Use `GISKARD_HUB_BASE_URL` and `GISKARD_HUB_API_KEY` for the SDK. For HTTP, generate a separate cryptographically random `AGENT_WRAPPER_API_KEY` for the wrapper. Keep secrets in the environment, an explicitly loaded and git-ignored `.env`, or a secret store; never in code, URLs, or logs. Never send the Hub key to the wrapper.
+Use `GISKARD_HUB_BASE_URL` and `GISKARD_HUB_API_KEY` for the SDK. For HTTP, generate a separate cryptographically random `AGENT_WRAPPER_API_KEY` for the wrapper. Keep secrets in the environment, an explicitly loaded and git-ignored `.env`, or a secret store; never in code, URLs, or logs. Never send the Hub key to an HTTP wrapper. A websocket process needs the Hub key to connect, so warn the user that the agent runs with it in its environment and that a prompt-injected agent with shell or environment access could leak it to Hub only; keep it out of the agent's own tools where you can.
 
 ## Websocket flow
 

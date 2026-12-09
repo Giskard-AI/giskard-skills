@@ -104,7 +104,7 @@ No SDK exists for other languages. Read the public `giskard-hub` SDK source and 
 - Receive `{"type":"request","id","body":{"inputs","trace"}}` and `{"type":"ping"}`.
 - Reply `{"type":"response","id","status","body":{"outputs","metadata?"}}` and `{"type":"pong"}`.
 - On an error, reply status 500 with `{"error":{"message","type"}}`.
-- Handle requests concurrently and serialise writes. There is no frame size limit.
+- Handle requests concurrently and serialise writes. Hub accepts frames up to 16 MB, and the trace grows with every turn, so disable the client's own frame size cap (the Python SDK does).
 - Reconnect with jittered backoff capped at 30 s. Stop on 401, 403, 409 and close codes 4401 and 4403.
 
 ## Multi-turn check
